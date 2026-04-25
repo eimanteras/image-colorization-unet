@@ -266,8 +266,8 @@ def train(config: dict) -> None:
     model = ColorizationUNet(base_channels=config['base_channels']).to(device)
     print(f"  Parametrų skaičius: {model.count_parameters():,}")
 
-    # Nuostolių funkcija: MSE tarp prognozuojamų ir tikrų a*, b* kanalų
-    criterion = nn.MSELoss()
+    # Nuostolių funkcija: L1 tarp prognozuojamų ir tikrų a*, b* kanalų
+    criterion = nn.L1Loss()
 
     # Adam optimizatorius
     optimizer = optim.Adam(
@@ -288,6 +288,9 @@ def train(config: dict) -> None:
 
     history       = {'train_loss': [], 'val_loss': [], 'psnr': [], 'ssim': [], 'mse': []}
     best_val_loss = float('inf')
+    best_save_loss = float('inf')  # <-- naujas
+    patience = 5
+    counter = 0
 
     print(f"\n  Epochų skaičius: {config['num_epochs']}\n")
     print(f"  {'Ep':>4} | {'Mok.Loss':>9} | {'Val.Loss':>9} | {'PSNR':>7} | {'SSIM':>6} | {'MSE':>10}")
@@ -300,6 +303,17 @@ def train(config: dict) -> None:
         val_metrics = validate(model, val_loader, criterion, device, epoch)
 
         scheduler.step(val_metrics['loss'])
+
+        # Early stopping logika
+        if val_metrics['loss'] < best_val_loss:
+            best_val_loss = val_metrics['loss']
+            counter = 0
+        else:
+            counter += 1
+
+        if counter >= patience:
+            print("\nSTOP: modelis nebegerėja")
+            break
 
         history['train_loss'].append(train_loss)
         history['val_loss'].append(val_metrics['loss'])
@@ -315,8 +329,8 @@ def train(config: dict) -> None:
         )
 
         # Išsaugome geriausią modelį
-        if val_metrics['loss'] < best_val_loss:
-            best_val_loss = val_metrics['loss']
+        if val_metrics['loss'] < best_save_loss:
+            best_save_loss = val_metrics['loss']
             torch.save({
                 'epoch':                epoch,
                 'model_state_dict':     model.state_dict(),
@@ -393,7 +407,7 @@ if __name__ == '__main__':
         'base_channels'     : 64,               # U-Net pradinis kanalų sk.
 
         'batch_size'        : 16,
-        'num_epochs'        : 50,
+        'num_epochs'        : 20,
         'learning_rate'     : 1e-4,
         'lr_patience'       : 5,
 
