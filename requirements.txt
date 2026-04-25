@@ -1,14 +1,27 @@
-# Vaizdų nuspalvinimo projektas — priklausomybės
-# Įdiegimas: pip install -r requirements.txt
+# =========================
+# PYTORCH GPU (CUDA 12.1)
+# =========================
+--index-url https://download.pytorch.org/whl/cu121
 
-torch>=2.0.0
-torchvision>=0.15.0
+torch==2.5.1+cu121
+torchvision==0.20.1+cu121
+torchaudio==2.5.1+cu121
+
+# =========================
+# NUMPY / MATH / IMAGE
+# =========================
 numpy>=1.24.0
 Pillow>=9.5.0
-scikit-image>=0.20.0   # rgb2lab, lab2rgb, PSNR, SSIM metrikos
-matplotlib>=3.7.0      # Rezultatų vizualizacija
-tqdm>=4.65.0           # Progreso juosta
+scikit-image>=0.20.0
 
-# REST API (papildomi balai P2)
+# =========================
+# VISUALIZATION / DEBUG
+# =========================
+matplotlib>=3.7.0
+tqdm>=4.65.0
+
+# =========================
+# OPTIONAL (jei naudoji API)
+# =========================
 flask>=2.3.0
 flask-cors>=4.0.0

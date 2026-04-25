@@ -52,10 +52,12 @@ def lab_to_rgb_image(L_norm: torch.Tensor, ab_norm: torch.Tensor) -> np.ndarray:
         ab_norm = ab_norm.transpose(1, 2, 0)   # [H, W, 2]
 
     L  = L_norm  * 100.0   # [0, 1]   → [0, 100]
-    ab = ab_norm * 128.0   # [-1, 1]  → [-128, 128]
+    ab = ab_norm * 127.0   # [-1, 1]  → [-128, 128]
 
     lab = np.concatenate([L[:, :, np.newaxis], ab], axis=2).astype(np.float32)
+    ab = np.tanh(ab) * 128.0  # Atstatome į [-128, 128] diapazoną
     rgb = lab2rgb(lab)
+
     return np.clip(rgb, 0, 1)
 
 
@@ -243,6 +245,7 @@ def train(config: dict) -> None:
     """Pagrindinis mokymo ciklas."""
     print("=" * 60)
     print("  VAIZDŲ NUSPALVINIMO MODELIO MOKYMAS")
+    print("CUDA available:", torch.cuda.is_available())
     print("=" * 60)
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -270,14 +273,14 @@ def train(config: dict) -> None:
     optimizer = optim.Adam(
         model.parameters(),
         lr           = config['learning_rate'],
-        betas        = (0.9, 0.999),
-        weight_decay = 1e-5
+        # betas        = (0.9, 0.999),
+        weight_decay = 1e-4
     )
 
     # Sumažina LR kai val_loss nesikeičia lr_patience epochų
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, mode='min', patience=config['lr_patience'],
-        factor=0.5, verbose=True
+        factor=0.5
     )
 
     os.makedirs(config['checkpoint_dir'], exist_ok=True)
@@ -391,7 +394,7 @@ if __name__ == '__main__':
 
         'batch_size'        : 16,
         'num_epochs'        : 50,
-        'learning_rate'     : 1e-3,
+        'learning_rate'     : 1e-4,
         'lr_patience'       : 5,
 
         'checkpoint_dir'    : './checkpoints',

@@ -64,7 +64,7 @@ class ColorizationDataset(Dataset):
         self.augment_transforms = transforms.Compose([
             transforms.RandomHorizontalFlip(p=0.5),       # Atsitiktinis apvertimas
             transforms.RandomCrop(image_size, padding=8), # Atsitiktinis apkarpymas
-            transforms.ColorJitter(brightness=0.1),       # Nedidelis ryškumo svyravimas
+            # transforms.ColorJitter(brightness=0.1),       # Nedidelis ryškumo svyravimas
         ]) if augment else None
 
         # Bazinė transformacija: pakeičiame dydį į vienodą kvadratą
@@ -116,7 +116,10 @@ class ColorizationDataset(Dataset):
         # L: [0, 100] → [0, 1] (dalijame iš 100)
         # a, b: [-128, 127] → [-1, 1] (dalijame iš 128)
         L_channel  = img_lab[:, :, 0:1] / 100.0              # [H, W, 1]
-        ab_channels = img_lab[:, :, 1:3] / 128.0             # [H, W, 2]
+
+        ab_channels = np.clip(img_lab[:, :, 1:3], -128, 127)
+
+        ab_channels = img_lab[:, :, 1:3] / 127.0             # [H, W, 2]
 
         # 7. Keičiame dimensijų tvarką: [H, W, C] → [C, H, W] (PyTorch formatas)
         L_tensor  = torch.from_numpy(L_channel).permute(2, 0, 1)   # [1, H, W]
@@ -161,6 +164,8 @@ def create_dataloaders(
 
     # Pilnas dataset (visi paveikslėliai)
     full_dataset = ColorizationDataset(data_dir, image_size, augment=False)
+    # train_dataset = ColorizationDataset(data_dir, image_size, augment=True)
+    # val_dataset   = ColorizationDataset(data_dir, image_size, augment=False)
     total = len(full_dataset)
 
     # Apskaičiuojame padalijimo dydžius
