@@ -37,66 +37,112 @@ python evaluate.py --checkpoint ./checkpoints/best_model.pth --data_dir ./data/i
 # 5. Paleisti REST API + web sąsają (P2)
 python api.py
 # Tada atidaryti index.html naršyklėje
-Pastaba:
-Asmeninė informacija (vardas, pavardė, LSP numeris) pateikiama faile student_info.txt ir rodoma tik atsiskaitymo metu dėstytojui.
-Projektas paruoštas GMM3 trečiai užduočiai (OpenImages V6 variantas).
-text### 2. `student_info.txt`  
-(Sukurk šį failą ir užpildyk savo duomenimis)
 
-```txt
 GMM3 Trečia užduotis – Vaizdų nuspalvinimas (U-Net)
 
-Autorius:          [ĮRAŠYK SAVO VARDĄ IR PAVARDĘ ČIA]
-LSP numeris:       [ĮRAŠYK SAVO LSP NUMERĮ ČIA]
-Variantas:         OpenImages V6 (gamtos / miesto vaizdai)
-Versija:           1.0
-Repository:        https://github.com/eimanteras/image-colorization-unet
-Data:              2026-04-07
+🎨 1. Modelis treniruojamas Lab\ spalvų erdvėje*
+Lab* (CIELAB) yra spalvų erdvė, kurią žmogaus akis suvokia natūraliau nei RGB.
 
-Ši informacija skirta tik atsiskaitymui dėstytojui.
-Pastaba: Repository yra private iki atsiskaitymo.
-3. Ką pakeisti .py failuose (visuose 5 failuose: model.py, dataset.py, train.py, evaluate.py, api.py)
-Viršuje esančią autorių informaciją pakeisk į tokią (rekomenduoju palikti taip):
-Python"""
-Vaizdų nuspalvinimo (Image Colorization) projektas
-Autorius: [Vardas Pavardė]
-LSP numeris: [LSP numeris]
-Variantas: OpenImages V6 (gamtos / miesto vaizdai)
-Versija: 1.0
+Kodėl Lab?
+L = šviesumas (grayscale)
 
-Failas: model.py
-Aprašymas: ...
-"""
+a\* = žalia ↔ raudona
 
-# Image Colorization using U-Net | GMM3 Trečia užduotis
+b\* = mėlyna ↔ geltona
 
-**Variantas:** OpenImages V6 (gamtos / miesto vaizdai)  
-**Versija:** 1.0
+Kaip tai naudojama tavo projekte?
+Į modelį paduodamas tik L kanalas → tai yra juodai balta nuotrauka.
 
-Vaizdų nuspalvinimo (Image Colorization) projektas, realizuotas su **U-Net** architektūra PyTorch aplinkoje. Modelis mokomas L*a*b* spalvų erdvėje: įvestis — L kanalas (grayscale), išvestis — a* ir b* kanalai.
+Modelis turi atspėti a\ ir b\** kanalus → t. y. spalvą.
 
-## Funkcionalumas
+Galiausiai L + a\* + b\* sujungiami į spalvotą vaizdą.
 
-- Duomenų paruošimas ir L*a*b* konversija
-- U-Net modelis su skip connections
-- Modelio mokymas su metrikų sekimu
-- PSNR, SSIM ir MSE metrikos testinėje aibėje
-- Vizualūs rezultatai (grayscale → modelio rezultatas → originalas)
-- REST API + web sąsaja (papildomi balai **P2**)
+Kodėl tai geriau nei RGB?
 
-## Projekto struktūra
-├── model.py          # U-Net architektūra
-├── dataset.py        # Duomenų rinkinys ir augmentacija
-├── train.py          # Mokymo ciklas
-├── evaluate.py       # Vertinimas ir vizualizacija
-├── api.py            # Flask REST API (P2)
-├── index.html        # Vartotojo sąsaja
-├── requirements.txt
-└── checkpoints/      # Išsaugoti modeliai
+RGB kanalai yra stipriai susiję tarpusavyje.
 
+Lab atskiria šviesumą nuo spalvos → modelis mokosi lengviau.
 
-## Kaip paleisti
+Tai yra standartinis metodas image colorization užduotyse.
 
-### 1. Įdiegti priklausomybes
-```bash
-pip install -r requirements.txt
+🏗️ 2. Architektūra: U‑Net su skip connections
+U‑Net yra CNN architektūra, sudaryta iš dviejų dalių:
+
+🔽 Encoder (suspaudimas)
+Vaizdas mažinamas (downsampling)
+
+Ištraukiami abstraktūs bruožai
+
+🔼 Decoder (atkūrimas)
+Vaizdas didinamas (upsampling)
+
+Rekonstruojama spalvota versija
+
+🔗 Skip connections
+Tai jungtys tarp encoder ir decoder sluoksnių.
+
+Ką jos duoda?
+
+Leidžia decoder’iui gauti aukštos raiškos informaciją
+
+Pagerina detalių atkūrimą
+
+Sumažina informacijos praradimą
+
+Tai yra kritiškai svarbu spalvinimo užduotyje, nes reikia išlaikyti:
+
+kontūrus
+
+tekstūras
+
+objektų ribas
+
+⚙️ 3. Mokymas: Adam + ReduceLROnPlateau + gradient clipping
+🧮 Adam optimizatorius
+Vienas populiariausių optimizatorių, nes:
+
+greitai konverguoja
+
+automatiškai pritaiko mokymosi spartą kiekvienam parametrui
+
+stabilus net su triukšmingais gradientais
+
+📉 ReduceLROnPlateau scheduler
+Jei validacijos nuostolis (loss) nustoja gerėti:
+
+mokymosi sparta automatiškai sumažinama
+
+modelis gali išlipti iš „duobių“
+
+pagerina galutinį rezultatą
+
+✂️ Gradient clipping
+Apriboja gradientų dydį, kad:
+
+modelis nesprogtų (exploding gradients)
+
+mokymas būtų stabilus
+
+ypač svarbu U‑Net, nes ji gili
+
+📊 4. Apskaičiuojamos metrikos: PSNR, SSIM, MSE
+📈 MSE (Mean Squared Error)
+Paprasčiausia metrika
+
+Matavimas: kiek vidutiniškai skiriasi pikseliai
+
+Mažesnis = geriau
+
+🔍 SSIM (Structural Similarity Index)
+Vertina struktūrą, kontrastą, tekstūrą
+
+Labai svarbu spalvinimo užduotyje
+
+1.0 = identiškas vaizdas
+
+🔊 PSNR (Peak Signal-to-Noise Ratio)
+Matavimas, kiek „triukšmingas“ yra rezultatas
+
+Didesnis = geriau
+
+Dažnai naudojama vaizdo kokybės vertinimui
