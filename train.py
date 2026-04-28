@@ -406,7 +406,7 @@ if __name__ == '__main__':
 
         'base_channels'     : 64,               # U-Net pradinis kanalų sk.
 
-        'batch_size'        : 16,
+        'batch_size'        : 4,
         'num_epochs'        : 20,
         'learning_rate'     : 1e-4,
         'lr_patience'       : 5,

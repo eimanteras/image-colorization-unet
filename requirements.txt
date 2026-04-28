@@ -20,8 +20,5 @@ scikit-image>=0.20.0
 matplotlib>=3.7.0
 tqdm>=4.65.0
 
-# =========================
-# OPTIONAL (jei naudoji API)
-# =========================
 flask>=2.3.0
 flask-cors>=4.0.0
