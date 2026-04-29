@@ -821,3 +821,222 @@ Kiekvienam batch’ui skaičiuoju MSE, PSNR ir SSIM metrikas RGB erdvėje, nes t
 Taip pat sugeneruoju vizualinius palyginimus: grayscale → modelio rezultatas → originalas.
 Galiausiai išsaugau metrikų diagramą ir tekstinę ataskaitą.
 Šis failas leidžia objektyviai įvertinti modelio kokybę ir pateikti aiškius, interpretuojamus rezultatus.“
+
+### model.py
+
+🟦 1. Failo antraštė — ką ji reiškia
+Ši dalis:
+
+Code
+Failas: model.py
+Aprašymas: U-Net modelio architektūra vaizdų nuspalvinimui.
+Ką daro:  
+Tai dokumentacinė antraštė, paaiškinanti, kad šiame faile aprašyta visa U‑Net architektūra, naudojama spalvinimui.
+
+Gynime sakyti:
+
+„model.py faile įgyvendinau U‑Net architektūrą, kuri priima L kanalą ir prognozuoja a/b spalvų kanalus.“
+
+🟦 2. Importai
+python
+import torch
+import torch.nn as nn
+Ką daro:  
+Importuoja PyTorch ir neuroninių tinklų modulius.
+
+Kodėl reikia:  
+Visi sluoksniai (Conv2d, BatchNorm, ReLU, ConvTranspose2d) yra nn.Module.
+
+🟦 3. ConvBlock — pagrindinis konvoliucinis blokas
+Kodėl jis egzistuoja?
+Tai klasikinis U‑Net/VGG stiliaus blokas:
+
+Conv → BN → ReLU
+
+Conv → BN → ReLU
+
+Kodėl du Conv sluoksniai?
+Pirmas išgauna lokalius požymius
+
+Antras juos apjungia ir išplečia reprezentaciją
+
+Tai padidina modelio išraiškingumą be per didelio parametrų skaičiaus
+
+Kodėl BatchNorm?
+Stabilizuoja gradientus
+
+Leidžia naudoti didesnį learning rate
+
+Veikia kaip regularizacija
+
+Kodėl ReLU?
+Greitas
+
+Neprisotintas
+
+Sprendžia vanishing gradient problemą
+
+✔ ConvBlock konstrukcija
+python
+self.block = nn.Sequential(
+    nn.Conv2d(...),
+    nn.BatchNorm2d(...),
+    nn.ReLU(inplace=True),
+    nn.Conv2d(...),
+    nn.BatchNorm2d(...),
+    nn.ReLU(inplace=True),
+)
+Formos:
+Jei įėjimas [B, C, H, W], išėjimas:
+
+[B, out_channels, H, W]
+
+🟦 4. EncoderBlock — enkoderio blokas
+Sudėtis:
+ConvBlock
+
+MaxPool2d(2) — sumažina rezoliuciją per pusę
+
+Kodėl MaxPool?
+Sumažina skaičiavimų kiekį
+
+Padidina receptive field
+
+Leidžia modeliui matyti didesnį kontekstą
+
+Ką grąžina?
+python
+return conv_out, pooled
+conv_out — naudojamas skip connection
+
+pooled — keliauja į gilesnį sluoksnį
+
+🟦 5. DecoderBlock — dekoderio blokas
+Sudėtis:
+ConvTranspose2d — padidina rezoliuciją 2×
+
+Sujungimas su skip connection
+
+ConvBlock — apdoroja sujungtus požymius
+
+Kodėl skip connections?
+U‑Net esmė
+
+Leidžia dekoderiui atgauti tikslią erdvinę informaciją
+
+Be jų spalvinimas būtų neryškus ir netikslus
+
+Kodėl ConvTranspose2d?
+Tai „atvirkštinis“ konvoliucinis sluoksnis
+
+Atkuria rezoliuciją be interpolacijos
+
+🟦 6. ColorizationUNet — pagrindinis modelis
+Tai pilna U‑Net architektūra.
+
+✔ 6.1. Kanalų schema
+Enkoderis:
+Lygis	Įėjimas	Išėjimas	Rezoliucija
+enc1	1	64	H/2
+enc2	64	128	H/4
+enc3	128	256	H/8
+enc4	256	512	H/16
+
+
+Bottleneck:
+512 → 1024
+
+Dekoderis:
+Lygis	Įėjimas	Išėjimas	Rezoliucija
+dec4	1024	512	H/8
+dec3	512	256	H/4
+dec2	256	128	H/2
+dec1	128	64	H
+
+
+Išvestis:
+64 → 2 (a, b)
+
+✔ 6.2. Išvesties aktyvacija — Tanh
+python
+nn.Tanh()
+Kodėl Tanh?
+Tanh ∈ [-1, 1]
+
+Tai tiksliai atitinka normalizuotus a/b kanalus
+
+Kodėl ne Sigmoid?
+Sigmoid ∈ [0,1] — netinka LAB spalvų erdvei
+
+🟦 7. Forward pass — kaip duomenys keliauja per modelį
+1. Enkoderis
+python
+skip1, x = self.enc1(x)
+skip2, x = self.enc2(x)
+skip3, x = self.enc3(x)
+skip4, x = self.enc4(x)
+Kiekviename lygyje:
+
+skip saugo aukštos raiškos požymius
+
+x keliauja gilyn
+
+2. Bottleneck
+python
+x = self.bottleneck(x)
+Čia modelis „supranta“ globalų vaizdo kontekstą.
+
+3. Dekoderis
+python
+x = self.dec4(x, skip4)
+x = self.dec3(x, skip3)
+x = self.dec2(x, skip2)
+x = self.dec1(x, skip1)
+Kiekviename lygyje:
+
+Rezoliucija padvigubinama
+
+Sujungiama su skip connection
+
+Apdorojama ConvBlock
+
+4. Išvestis
+python
+ab = self.output_conv(x)
+Grąžina:
+
+[B, 2, H, W]
+
+reikšmės ∈ [-1, 1]
+
+🟦 8. count_parameters()
+python
+return sum(p.numel() for p in self.parameters() if p.requires_grad)
+Ką daro:  
+Suskaičiuoja treniruojamų parametrų skaičių.
+
+Kodėl svarbu:  
+Gali parodyti modelio sudėtingumą.
+
+🟦 9. Testavimo blokas
+Kai paleidi model.py tiesiogiai:
+
+Sukuria modelį
+
+Sukuria atsitiktinį įvesties batch
+
+Paleidžia forward
+
+Patikrina formas ir reikšmes
+
+Kodėl reikia:  
+Tai greitas sanity check.
+
+🟦 10. Kaip paaiškinti model.py per gynimą (paruošta kalba)
+„model.py faile įgyvendinau U‑Net architektūrą, kuri puikiai tinka vaizdų rekonstrukcijai.
+Enkoderis palaipsniui mažina rezoliuciją ir didina kanalų skaičių, išgaudamas vis sudėtingesnius požymius.
+Bottleneck sluoksnyje modelis mato visą vaizdo kontekstą.
+Dekoderis palaipsniui atkuria rezoliuciją ir naudoja skip connections, kad išlaikytų tikslią erdvinę informaciją.
+Išvesties sluoksnis su Tanh aktyvacija grąžina normalizuotus a/b kanalus intervale [-1,1].
+Tai leidžia modelį tiesiogiai naudoti LAB spalvų erdvėje, kur L yra įvestis, o a/b — prognozuojami spalvų kanalai.“
+
