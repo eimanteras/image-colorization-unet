@@ -1040,3 +1040,222 @@ Dekoderis palaipsniui atkuria rezoliuciją ir naudoja skip connections, kad išl
 Išvesties sluoksnis su Tanh aktyvacija grąžina normalizuotus a/b kanalus intervale [-1,1].
 Tai leidžia modelį tiesiogiai naudoti LAB spalvų erdvėje, kur L yra įvestis, o a/b — prognozuojami spalvų kanalai.“
 
+### train.py
+
+🟦 1. Importai — kodėl jų reikia
+python
+import os, time, numpy as np
+import torch, torch.nn as nn, torch.optim as optim
+from torch.utils.data import DataLoader
+from skimage.metrics import ...
+from skimage.color import lab2rgb
+import matplotlib.pyplot as plt
+from tqdm import tqdm
+Ką daro:
+os, time — failų sistema, laiko matavimas
+
+numpy — skaičiavimai
+
+torch — tensoriai, GPU, modeliai
+
+optim — optimizatoriai
+
+DataLoader — batch’ų generavimas
+
+skimage — PSNR/SSIM ir LAB→RGB
+
+matplotlib — vizualizacijos
+
+tqdm — progreso juosta
+
+Kodėl reikia:
+Visi šie moduliai naudojami treniravimui, metrikoms, vizualizacijoms.
+
+🟦 2. Funkcija lab_to_rgb_image() — konversija iš LAB į RGB
+Ką daro:
+Priima normalizuotus L ir ab tensorius
+
+Denormalizuoja:
+
+L: [0,1] → [0,100]
+
+ab: [-1,1] → [-128,127]
+
+Sujungia į LAB formatą
+
+Konvertuoja į RGB su lab2rgb
+
+Apriboja RGB į [0,1]
+
+Kodėl reikia:
+Modelis dirba LAB erdvėje, bet žmogus mato RGB.
+Ši funkcija būtina vizualizacijoms ir metrikoms.
+
+Galimos klaidos:
+lab2rgb gali išmesti perspėjimus dėl gamuto ribų.
+
+Gynime sakyti:
+„Kadangi modelis prognozuoja spalvą LAB erdvėje, turiu konvertuoti į RGB vizualizacijai. Funkcija denormalizuoja kanalus ir naudoja skimage.lab2rgb.“
+
+🟦 3. Funkcija compute_metrics() — MSE, PSNR, SSIM
+Ką daro:
+Konvertuoja prognozuotą ir tikrą vaizdą į RGB
+
+Skaičiuoja:
+
+MSE — pikselių lygio klaida
+
+PSNR — signalo ir triukšmo santykis
+
+SSIM — struktūrinis panašumas
+
+Kodėl RGB?
+Metrikos turi būti skaičiuojamos galutinėje erdvėje, kurią mato žmogus.
+
+Gynime sakyti:
+„Metrikas skaičiuoju RGB erdvėje, nes tai atspindi realią vizualinę kokybę.“
+
+🟦 4. Funkcija train_one_epoch() — mokymo ciklas
+Tai pagrindinis PyTorch treniravimo algoritmas.
+
+Žingsniai:
+1. model.train()
+Įjungia dropout ir batchnorm mokymo režimą.
+
+2. optimizer.zero_grad()
+Išvalo gradientus (PyTorch juos kaupia).
+
+3. pred_ab = model(L_batch)
+Forward pass — modelis prognozuoja a/b kanalus.
+
+4. loss = criterion(pred_ab, ab_batch)
+L1 loss tarp prognozuotų ir tikrų ab.
+
+5. loss.backward()
+Backpropagation — apskaičiuoja gradientus.
+
+6. clip_grad_norm_
+Apsaugo nuo gradientų sprogimo.
+
+7. optimizer.step()
+Atnaujina modelio svorius.
+
+Gynime sakyti:
+„Tai standartinis PyTorch treniravimo ciklas su gradientų karpymu stabilumui.“
+
+🟦 5. Funkcija validate() — validacijos ciklas
+Ką daro:
+model.eval() — išjungia dropout
+
+@torch.no_grad() — išjungia gradientus
+
+Skaičiuoja:
+
+validacijos loss
+
+MSE
+
+PSNR
+
+SSIM
+
+Kodėl reikia:
+Validacija parodo, ar modelis generalizuoja.
+
+Gynime sakyti:
+„Validacijoje neskaičiuoju gradientų, todėl procesas greitesnis ir stabilesnis.“
+
+🟦 6. Funkcija save_sample_results() — vizualizacijos
+Ką daro:
+Paimamas vienas batch
+
+Išsaugomas palyginimas:
+
+Grayscale L
+
+Modelio RGB
+
+Tikras RGB
+
+Kodėl reikia:
+Tai privaloma pagal užduotį ir būtina gynybai.
+
+🟦 7. Funkcija train() — visas mokymo pipeline
+Tai svarbiausia failo dalis.
+
+Žingsniai:
+1. Parenkamas įrenginys (CPU/GPU)
+2. Įkeliami duomenys
+python
+train_loader, val_loader = create_dataloaders(...)
+3. Inicializuojamas modelis
+python
+model = ColorizationUNet(...)
+4. Nuostolių funkcija
+python
+criterion = nn.L1Loss()
+5. Optimizatorius
+python
+optimizer = optim.Adam(...)
+6. LR scheduler
+python
+ReduceLROnPlateau
+Mažina learning rate, jei val_loss negerėja.
+
+7. Early stopping
+Stabdo mokymą, jei 5 epochas nėra pagerėjimo.
+
+8. Modelio išsaugojimas
+Išsaugo tik geriausią modelį.
+
+9. Vizualizacijos
+Kas kelias epochas išsaugomi pavyzdžiai.
+
+10. Grafikai
+Nubraižomi:
+
+train loss
+
+val loss
+
+PSNR
+
+SSIM
+
+MSE
+
+Gynime sakyti:
+„Mokymo ciklas turi LR scheduler, early stopping ir automatinį geriausio modelio išsaugojimą. Tai užtikrina stabilų ir efektyvų mokymą.“
+
+🟦 8. Funkcija plot_training_history() — mokymo grafikai
+Ką daro:
+Nubraižo 4 grafikus:
+
+Train vs Val loss
+
+PSNR
+
+SSIM
+
+MSE
+
+Kodėl reikia:
+Vizualiai parodo modelio progresą.
+
+🟦 9. Paleidimas su CONFIG
+python
+if __name__ == '__main__':
+    CONFIG = {...}
+    train(CONFIG)
+Kodėl taip:
+Parametrai atskirti nuo kodo
+
+Lengva keisti be perrašymo
+
+🟦 10. Kaip paaiškinti train.py per gynimą (paruošta kalba)
+„train.py faile įgyvendinau visą mokymo pipeline.
+Pirmiausia įkeliu duomenis, inicializuoju U‑Net modelį, optimizatorių ir L1 nuostolių funkciją.
+Kiekvienoje epochoje vyksta treniravimo ir validacijos ciklai, kuriuose skaičiuoju MSE, PSNR ir SSIM metrikas.
+Naudoju ReduceLROnPlateau scheduler ir early stopping, kad mokymas būtų stabilus.
+Taip pat kas kelias epochas išsaugau vizualinius rezultatus ir galiausiai nubraižau mokymo istorijos grafikus.
+Tai leidžia objektyviai įvertinti modelio progresą ir užtikrina geriausio modelio išsaugojimą.“
