@@ -146,3 +146,205 @@ Matavimas, kiek „triukšmingas“ yra rezultatas
 Didesnis = geriau
 
 Dažnai naudojama vaizdo kokybės vertinimui
+
+### api.py
+
+🟦 1. Failo antraštė — ką ji reiškia ir kaip tai paaiškinti
+Ši dalis:
+
+Code
+Vaizdų nuspalvinimo (Image Colorization) projektas
+Autorius: [Eimantas Šostakas]
+...
+Failas: api.py
+Aprašymas: REST API (Flask) modelio iškviečiam per HTTP.
+Ką daro:  
+Tai dokumentacinė antraštė, paaiškinanti failo paskirtį.
+
+Kodėl reikia:  
+Kad bet kuris programuotojas ar dėstytojas iškart suprastų, jog šis failas atsakingas už REST API.
+
+Gynime sakyti:
+
+„api.py yra mano projekto REST API sluoksnis. Jis leidžia modelį iškviesti per HTTP užklausas ir suteikia papildomus balus už vartotojo sąsają.“
+
+🟦 2. Importai — ką jie daro ir kodėl reikalingi
+Pagrindiniai importai:
+io, base64 — failų ir binarinių duomenų apdorojimas
+
+numpy, torch — skaičiavimai ir modelio inferencija
+
+PIL.Image — vaizdų apdorojimas
+
+rgb2lab, lab2rgb — spalvų konversijos
+
+Flask, request, jsonify — REST API
+
+CORS — leidžia frontendui siųsti užklausas
+
+ColorizationUNet — tavo modelis
+
+lab_to_rgb_image — funkcija iš train.py
+
+Gynime sakyti:
+
+„Importuoju Flask API kūrimui, PyTorch modelio inferencijai, PIL ir skimage vaizdų apdorojimui, o CORS leidžia API naudoti iš naršyklės.“
+
+🟦 3. Flask aplikacijos inicializavimas
+python
+app = Flask(__name__)
+CORS(app)
+Ką daro:
+
+Sukuria Flask serverį
+
+Įjungia CORS, kad API būtų pasiekiamas iš kitų domenų (pvz., HTML/JS frontendo)
+
+Kodėl reikia:  
+Be CORS naršyklė blokuotų užklausas.
+
+🟦 4. Globalūs kintamieji: modelis ir įrenginys
+python
+_model = None
+_device = None
+Ką daro:  
+Laiko modelį atmintyje, kad nereikėtų krauti kiekvienai užklausai.
+
+Kodėl reikia:  
+Modelio įkėlimas užtrunka 1–3 sekundes.
+Lazy loading → serveris startuoja greičiau.
+
+🟦 5. Funkcija get_model() — modelio įkėlimas
+Tai viena svarbiausių dalių.
+
+Kas vyksta:
+Patikrina, ar modelis jau įkeltas
+
+Jei ne — įkelia checkpoint
+
+Nuskaito base_channels iš config
+
+Sukuria modelį
+
+Įkelia svorius
+
+Perjungia į eval režimą
+
+Grąžina modelį ir device
+
+Kodėl tai svarbu:
+Modelis įkeliamas tik vieną kartą
+
+Taupoma atmintis ir laikas
+
+Eval režimas išjungia dropout ir batchnorm mokymą
+
+Gynime sakyti:
+
+„Naudoju lazy loading, kad serveris startuotų greitai, o modelis būtų įkeliamas tik tada, kai pirmą kartą jo prireikia.“
+
+🟦 6. Funkcija preprocess_image() — įvesties paruošimas
+Žingsniai:
+Bytes → PIL Image
+
+Resize į 256×256
+
+RGB → LAB
+
+Ištraukiamas tik L kanalas
+
+Normalizuojamas į [0,1]
+
+Konvertuojamas į tensor [1, 1, H, W]
+
+Kodėl taip:
+Modelis treniruotas LAB erdvėje
+
+Modelis priima tik L kanalą
+
+Normalizacija turi atitikti dataset.py
+
+Gynime sakyti:
+
+„API pusėje atkartojau tą patį preprocessing pipeline, kaip ir treniruotėje, kad modelis gautų identišką įvesties formatą.“
+
+🟦 7. Funkcija tensor_to_pil() — modelio išvesties konversija
+Ką daro:
+Naudoja tavo lab_to_rgb_image()
+
+Konvertuoja RGB į uint8
+
+Grąžina PIL Image
+
+Kodėl reikia:
+JSON negali siųsti numpy masyvų
+
+PIL → PNG → base64 → JSON
+
+🟦 8. Endpoint /health
+Ką daro:
+Grąžina JSON su:
+
+status
+
+device (cuda/cpu)
+
+ar modelis įkeltas
+
+Kodėl reikia:
+Monitoringui
+
+Frontend gali patikrinti, ar API gyvas
+
+🟦 9. Endpoint /colorize — pagrindinis
+Tai svarbiausia API dalis.
+
+Žingsniai:
+Patikrina, ar failas pateiktas
+
+Perskaito bytes
+
+Įkelia modelį
+
+Paruošia L kanalą
+
+Atlieka inferenciją
+
+Konvertuoja į RGB
+
+Konvertuoja į base64
+
+Grąžina JSON
+
+Kodėl base64?
+JSON negali siųsti binarinių duomenų
+
+PNG → bytes → base64 → string
+
+Gynime sakyti:
+
+„Pagrindinis endpoint priima grayscale nuotrauką, atlieka preprocessing, paleidžia modelį ir grąžina nuspalvintą vaizdą base64 formatu.“
+
+🟦 10. Endpoint /colorize_url — alternatyva
+Ką daro:
+Priima base64 vietoje failo
+
+Naudinga, jei frontend siunčia JSON
+
+🟦 11. Paleidimas
+python
+if __name__ == '__main__':
+    get_model()
+    app.run(...)
+Kodėl get_model() čia?
+Kad pirmoji užklausa nebūtų lėta
+
+Modelis įkeliamas iškart
+
+🟦 12. Kaip paaiškinti API veikimą per gynimą (paruošta kalba)
+„api.py faile sukūriau REST API, kuris leidžia modelį iškviesti per HTTP.
+Naudoju Flask ir CORS, kad API būtų pasiekiamas iš naršyklės.
+Modelis įkeliamas lazy būdu, kad serveris startuotų greitai.
+Endpoint /colorize priima grayscale nuotrauką, konvertuoja ją į LAB, ištraukia L kanalą, paleidžia modelį ir grąžina nuspalvintą rezultatą base64 formatu.
+Taip pat turiu /health endpoint, kuris leidžia patikrinti API būseną.
+Šis API sluoksnis suteikia papildomus balus už vartotojo sąsają ir leidžia modelį naudoti realiame pasaulyje.“
