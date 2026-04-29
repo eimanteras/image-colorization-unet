@@ -348,3 +348,217 @@ Modelis įkeliamas lazy būdu, kad serveris startuotų greitai.
 Endpoint /colorize priima grayscale nuotrauką, konvertuoja ją į LAB, ištraukia L kanalą, paleidžia modelį ir grąžina nuspalvintą rezultatą base64 formatu.
 Taip pat turiu /health endpoint, kuris leidžia patikrinti API būseną.
 Šis API sluoksnis suteikia papildomus balus už vartotojo sąsają ir leidžia modelį naudoti realiame pasaulyje.“
+
+### dataset.py
+
+🟦 1. Failo antraštė — ką ji reiškia
+Ši dalis:
+
+Code
+Failas: dataset.py
+Aprašymas: Duomenų įkėlimas ir paruošimas mokymui.
+Ką daro:  
+Tai dokumentacinė antraštė, paaiškinanti failo paskirtį.
+
+Gynime sakyti:
+
+„dataset.py atsakingas už visą duomenų paruošimą: RGB → LAB konversiją, normalizaciją, augmentaciją ir tensorių formavimą.“
+
+🟦 2. Importai — kodėl jų reikia
+Pagrindiniai importai:
+os — failų sistemos operacijos
+
+numpy — skaičiavimai
+
+PIL.Image — vaizdų įkėlimas
+
+rgb2lab — konversija į LAB
+
+torch — tensoriai
+
+Dataset, DataLoader — PyTorch duomenų API
+
+transforms — augmentacija ir resize
+
+Gynime sakyti:
+
+„Naudoju PIL ir skimage vaizdų apdorojimui, PyTorch Dataset/DataLoader duomenų tiekimui, o torchvision transforms — augmentacijai.“
+
+🟦 3. Klasė ColorizationDataset — pagrindinis dataset objektas
+Tai yra PyTorch Dataset, kuris:
+
+įkelia RGB vaizdą,
+
+konvertuoja į LAB,
+
+normalizuoja,
+
+grąžina tensorius L ir ab kanalams.
+
+🟦 4. __init__ — dataset inicializavimas
+Ką daro:
+Išsaugo parametrus (image_dir, image_size, augment)
+
+Surenka visus paveikslėlių kelius
+
+Patikrina, ar aplanke yra nuotraukų
+
+Paruošia augmentacijos transformacijas
+
+Paruošia resize transformaciją
+
+Kodėl taip:
+Dataset turi žinoti, kur yra nuotraukos
+
+Augmentacija naudojama tik mokymui
+
+Resize užtikrina vienodą įvesties dydį
+
+Gynime sakyti:
+„Dataset konstruktorius surenka visus paveikslėlius, paruošia augmentaciją ir resize transformacijas. Tai leidžia vienodai apdoroti visus duomenis.“
+
+🟦 5. __len__ — dataset dydis
+python
+def __len__(self):
+    return len(self.image_paths)
+Ką daro:  
+Grąžina, kiek turime nuotraukų.
+
+Kodėl reikia:  
+DataLoader turi žinoti dataset ilgį.
+
+🟦 6. __getitem__ — svarbiausia dataset dalis
+Tai yra širdis — čia vyksta visas duomenų paruošimas.
+
+Žingsnis po žingsnio:
+1. Įkeliame RGB vaizdą
+python
+img_rgb = Image.open(img_path).convert('RGB')
+PIL atidaro vaizdą
+
+.convert('RGB') užtikrina 3 kanalus
+
+Kodėl reikia:  
+Kai kurie vaizdai gali būti PNG su alfa kanalu.
+
+2. Keičiame dydį
+python
+img_rgb = self.resize(img_rgb)
+Resize į 256×256 (ar kitą nurodytą dydį)
+
+Kodėl reikia:  
+Modelis priima tik fiksuoto dydžio įvestį.
+
+3. Augmentacija (tik mokymui)
+python
+if self.augment:
+    img_rgb = self.augment_transforms(img_rgb)
+Augmentacijos:
+
+horizontal flip
+
+random crop
+
+Kodėl reikia:  
+Pagerina generalizaciją, sumažina overfitting.
+
+4. PIL → numpy
+python
+img_np = np.array(img_rgb, dtype=np.float32) / 255.0
+Konvertuoja į numpy
+
+Normalizuoja į [0,1]
+
+5. RGB → LAB
+python
+img_lab = rgb2lab(img_np).astype(np.float32)
+LAB reikšmės:
+
+L ∈ [0, 100]
+
+a ∈ [-128, 127]
+
+b ∈ [-128, 127]
+
+Kodėl LAB?
+
+L atskirtas nuo spalvos
+
+Modelis prognozuoja tik 2 kanalus (a/b)
+
+Lengvesnė regresijos užduotis
+
+6. Normalizacija
+L kanalas:
+python
+L_channel = img_lab[:, :, 0:1] / 100.0
+→ L ∈ [0,1]
+
+ab kanalai:
+python
+ab_channels = img_lab[:, :, 1:3] / 127.0
+→ ab ∈ [-1,1]
+
+Kodėl taip:  
+Neuroniniai tinklai geriausiai mokosi, kai įvestys yra normalizuotos.
+
+7. Permutacija į PyTorch formatą
+python
+L_tensor = torch.from_numpy(L_channel).permute(2,0,1)
+ab_tensor = torch.from_numpy(ab_channels).permute(2,0,1)
+Keičia:
+
+iš [H, W, C]
+
+į [C, H, W]
+
+Kodėl reikia:  
+PyTorch CNN sluoksniai priima [batch, channels, height, width].
+
+8. Grąžinamas dict
+python
+return {
+    'L': L_tensor,
+    'ab': ab_tensor,
+    'path': img_path
+}
+Kodėl dict?  
+Aiškiau ir patogiau nei tuple.
+
+🟦 7. Funkcija create_dataloaders — padalina duomenis ir sukuria DataLoader
+Žingsniai:
+Nustato seed (atkartojamumui)
+
+Sukuria pilną dataset
+
+Padalina į train/val
+
+Įjungia augmentaciją tik train daliai
+
+Sukuria DataLoader objektus
+
+Kodėl random_split?
+python
+train_dataset, val_dataset = torch.utils.data.random_split(...)
+Atsitiktinai padalina dataset
+
+Užtikrina, kad train ir val būtų iš tos pačios distribucijos
+
+Kodėl pin_memory=True?
+Greitesnis perkėlimas į GPU
+
+Ypač svarbu su mažais batch size
+
+Kodėl drop_last=True treniravime?
+CNN modeliai geriau mokosi su pilnais batch’ais
+
+Stabilizuoja batchnorm statistiką
+
+🟦 8. Kaip paaiškinti dataset.py per gynimą (paruošta kalba)
+„dataset.py faile įgyvendinau visą duomenų paruošimo pipeline.
+Kiekviena RGB nuotrauka konvertuojama į LAB spalvų erdvę, iš kurios L kanalas naudojamas kaip modelio įvestis, o a/b kanalai — kaip tikslinė išvestis.
+L normalizuoju į [0,1], o a/b į [-1,1], kad tinklas mokytųsi stabiliai.
+Taip pat įgyvendinau duomenų augmentaciją, kuri taikoma tik mokymo rinkiniui.
+create_dataloaders funkcija padalina duomenis į mokymo ir validacijos aibes ir sukuria DataLoader objektus.
+Tai užtikrina efektyvų, nuoseklų ir atkartojamą duomenų tiekimą modelio treniravimui.“
+
