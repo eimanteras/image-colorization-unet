@@ -562,3 +562,262 @@ Taip pat įgyvendinau duomenų augmentaciją, kuri taikoma tik mokymo rinkiniui.
 create_dataloaders funkcija padalina duomenis į mokymo ir validacijos aibes ir sukuria DataLoader objektus.
 Tai užtikrina efektyvų, nuoseklų ir atkartojamą duomenų tiekimą modelio treniravimui.“
 
+### evaluate.py
+
+🟦 1. Failo antraštė — ką ji reiškia
+Ši dalis:
+
+Code
+Failas: evaluate.py
+Aprašymas: Išsaugoto modelio įvertinimas ant testinės aibės.
+           Apskaičiuoja PSNR, SSIM, MSE ir išsaugo vizualinius rezultatus.
+Ką daro:  
+Tai dokumentacinė antraštė, paaiškinanti failo paskirtį.
+
+Gynime sakyti:
+
+„evaluate.py atsakingas už galutinį modelio įvertinimą: metrikų skaičiavimą, vizualizacijų generavimą ir ataskaitos paruošimą.“
+
+🟦 2. Importai — kodėl jų reikia
+Pagrindiniai importai:
+argparse — komandinių parametrų nuskaitymas
+
+numpy, torch — skaičiavimai ir inferencija
+
+matplotlib — grafikai
+
+PIL.Image — vaizdų apdorojimas
+
+rgb2lab, lab2rgb — spalvų konversijos
+
+compare_psnr, compare_ssim — metrikos
+
+tqdm — progreso juosta
+
+ColorizationUNet — modelio architektūra
+
+create_dataloaders — duomenų įkėlimas
+
+lab_to_rgb_image, compute_metrics — funkcijos iš train.py
+
+Gynime sakyti:
+
+„Importuoju visus įrankius, reikalingus modelio įkėlimui, inferencijai, metrikų skaičiavimui ir vizualizacijoms.“
+
+🟦 3. Funkcija evaluate_model() — pagrindinis vertinimo pipeline
+Tai pagrindinė funkcija, kuri:
+
+Įkelia modelį iš checkpoint
+
+Įkelia testinius duomenis
+
+Atlieka inferenciją
+
+Skaičiuoja MSE, PSNR, SSIM
+
+Išsaugo vizualinius rezultatus
+
+Išsaugo metrikų diagramą
+
+Išsaugo tekstinę ataskaitą
+
+🟩 3.1. Rezultatų aplanko sukūrimas
+python
+os.makedirs(results_dir, exist_ok=True)
+Kodėl reikia:  
+Kad būtų kur išsaugoti grafikus ir vizualizacijas.
+
+🟩 3.2. Įrenginio parinkimas
+python
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+Kodėl reikia:  
+Inferencija GPU yra 10–50 kartų greitesnė.
+
+🟩 3.3. Modelio įkėlimas iš checkpoint
+python
+checkpoint = torch.load(checkpoint_path, map_location=device)
+Įkelia svorius
+
+Nuskaito config
+
+Nuskaito epochą
+
+Nuskaito validacijos loss
+
+python
+model = ColorizationUNet(base_channels=base_channels).to(device)
+model.load_state_dict(checkpoint['model_state_dict'])
+model.eval()
+Kodėl eval():  
+Išjungia dropout ir batchnorm mokymą.
+
+🟩 3.4. Duomenų įkėlimas
+python
+_, val_loader = create_dataloaders(...)
+Kodėl tik val_loader?  
+Vertinimui naudojama tik testinė/validacijos aibė.
+
+🟩 3.5. Metrikų skaičiavimas
+python
+metrics = compute_metrics(pred_ab.cpu(), ab_batch.cpu(), L_batch.cpu())
+compute_metrics daro:
+
+Konvertuoja į RGB
+
+Skaičiuoja:
+
+MSE
+
+PSNR
+
+SSIM
+
+Kodėl RGB?  
+Tai atspindi realią vizualinę kokybę.
+
+🟩 3.6. Vizualizacijų surinkimas
+python
+if batch_idx < 2:
+    visual_batches.append(...)
+Kodėl tik pirmi 2 batch’ai?  
+Kad nereikėtų saugoti šimtų vaizdų.
+
+🟩 3.7. Galutinės metrikos
+python
+final_metrics = {
+    'MSE': np.mean(all_mse),
+    'PSNR': np.mean(all_psnr),
+    'SSIM': np.mean(all_ssim),
+    ...
+}
+Papildomai:  
+Skaičiuojamas PSNR ir SSIM standartinis nuokrypis.
+
+🟩 3.8. Kokybės interpretacija
+python
+if psnr_val >= 35: quality = "Puikus"
+elif psnr_val >= 28: quality = "Geras"
+...
+Kodėl:  
+Kad dėstytojas iškart matytų kokybės lygį.
+
+🟩 3.9. Vizualinių rezultatų išsaugojimas
+python
+save_visual_comparison(...)
+Išsaugomas paveikslas su:
+
+grayscale
+
+modelio rezultatu
+
+originalu
+
+metrikomis
+
+🟩 3.10. Metrikų diagrama
+python
+save_metrics_chart(final_metrics, results_dir)
+Išsaugomas bar chart su:
+
+MSE
+
+PSNR
+
+SSIM
+
+🟩 3.11. Tekstinė ataskaita
+python
+save_text_report(...)
+Išsaugomas .txt failas su:
+
+checkpoint informacija
+
+metrikomis
+
+metrikų paaiškinimu
+
+🟦 4. Funkcija save_visual_comparison() — vizualizacijų generavimas
+Ką daro:
+Surenka kelis pavyzdžius
+
+Konvertuoja į RGB
+
+Skaičiuoja PSNR/SSIM/MSE kiekvienam pavyzdžiui
+
+Sudeda į 3 stulpelių paveikslą
+
+Išsaugo kaip PNG
+
+Kodėl svarbu:
+Tai privaloma pagal užduotį
+
+Leidžia vizualiai įvertinti modelio kokybę
+
+Parodo, kur modelis klysta
+
+🟦 5. Funkcija save_metrics_chart() — metrikų diagrama
+Ką daro:
+Nubraižo 3 bar chart’us
+
+Prideda error bars (PSNR_std, SSIM_std)
+
+Išsaugo kaip PNG
+
+Kodėl svarbu:
+Vizualiai parodo modelio stabilumą
+
+Parodo rezultatų variaciją
+
+🟦 6. Funkcija save_text_report() — tekstinė ataskaita
+Ką daro:
+Sukuria .txt failą
+
+Įrašo:
+
+epochą
+
+val_loss
+
+MSE
+
+PSNR
+
+SSIM
+
+paaiškinimus
+
+Kodėl svarbu:
+Tai gali būti pridėta prie atsiskaitymo
+
+Leidžia dėstytojui greitai įvertinti modelį
+
+🟦 7. Funkcija colorize_single_image() — atsiskaitymo metu
+Ką daro:
+Įkelia vieną grayscale nuotrauką
+
+Paruošia L kanalą
+
+Atlieka inferenciją
+
+Grąžina RGB rezultatą
+
+(pasirinktinai) išsaugo PNG
+
+Kodėl svarbu:
+Dėstytojas gali duoti naują nuotrauką
+
+Tu gali ją nuspalvinti vietoje
+
+🟦 8. Paleidimas per komandų eilutę
+bash
+python evaluate.py --checkpoint ./checkpoints/best_model.pth --data_dir ./data/images
+Kodėl argparse?  
+Kad būtų galima keisti parametrus be kodo redagavimo.
+
+🟦 9. Kaip paaiškinti evaluate.py per gynimą (paruošta kalba)
+„evaluate.py faile įgyvendinau pilną modelio įvertinimo pipeline.
+Pirmiausia įkeliu modelį iš checkpoint, tada įkeliu testinius duomenis ir atlieku inferenciją.
+Kiekvienam batch’ui skaičiuoju MSE, PSNR ir SSIM metrikas RGB erdvėje, nes tai geriausiai atspindi vizualinę kokybę.
+Taip pat sugeneruoju vizualinius palyginimus: grayscale → modelio rezultatas → originalas.
+Galiausiai išsaugau metrikų diagramą ir tekstinę ataskaitą.
+Šis failas leidžia objektyviai įvertinti modelio kokybę ir pateikti aiškius, interpretuojamus rezultatus.“
