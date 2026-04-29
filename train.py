@@ -51,11 +51,11 @@ def lab_to_rgb_image(L_norm: torch.Tensor, ab_norm: torch.Tensor) -> np.ndarray:
     if ab_norm.ndim == 3:
         ab_norm = ab_norm.transpose(1, 2, 0)   # [H, W, 2]
 
-    L  = L_norm  * 100.0   # [0, 1]   → [0, 100]
-    ab = ab_norm * 127.0   # [-1, 1]  → [-128, 128]
+    L  = np.clip(L_norm * 100.0, 0.0, 100.0)      # [0, 1]   → [0, 100]
+    ab = np.clip(ab_norm * 127.0, -128.0, 127.0)  # [-1, 1]  → [-128, 128]
 
     lab = np.concatenate([L[:, :, np.newaxis], ab], axis=2).astype(np.float32)
-    ab = np.tanh(ab) * 128.0  # Atstatome į [-128, 128] diapazoną
+
     rgb = lab2rgb(lab)
 
     return np.clip(rgb, 0, 1)
@@ -266,8 +266,8 @@ def train(config: dict) -> None:
     model = ColorizationUNet(base_channels=config['base_channels']).to(device)
     print(f"  Parametrų skaičius: {model.count_parameters():,}")
 
-    # Nuostolių funkcija: MSE tarp prognozuojamų ir tikrų a*, b* kanalų
-    criterion = nn.MSELoss()
+    # Nuostolių funkcija: L1 tarp prognozuojamų ir tikrų a*, b* kanalų
+    criterion = nn.L1Loss()
 
     # Adam optimizatorius
     optimizer = optim.Adam(
@@ -288,6 +288,9 @@ def train(config: dict) -> None:
 
     history       = {'train_loss': [], 'val_loss': [], 'psnr': [], 'ssim': [], 'mse': []}
     best_val_loss = float('inf')
+    best_save_loss = float('inf')  # <-- naujas
+    patience = 5
+    counter = 0
 
     print(f"\n  Epochų skaičius: {config['num_epochs']}\n")
     print(f"  {'Ep':>4} | {'Mok.Loss':>9} | {'Val.Loss':>9} | {'PSNR':>7} | {'SSIM':>6} | {'MSE':>10}")
@@ -300,6 +303,17 @@ def train(config: dict) -> None:
         val_metrics = validate(model, val_loader, criterion, device, epoch)
 
         scheduler.step(val_metrics['loss'])
+
+        # Early stopping logika
+        if val_metrics['loss'] < best_val_loss:
+            best_val_loss = val_metrics['loss']
+            counter = 0
+        else:
+            counter += 1
+
+        if counter >= patience:
+            print("\nSTOP: modelis nebegerėja")
+            break
 
         history['train_loss'].append(train_loss)
         history['val_loss'].append(val_metrics['loss'])
@@ -315,8 +329,8 @@ def train(config: dict) -> None:
         )
 
         # Išsaugome geriausią modelį
-        if val_metrics['loss'] < best_val_loss:
-            best_val_loss = val_metrics['loss']
+        if val_metrics['loss'] < best_save_loss:
+            best_save_loss = val_metrics['loss']
             torch.save({
                 'epoch':                epoch,
                 'model_state_dict':     model.state_dict(),
@@ -388,12 +402,12 @@ if __name__ == '__main__':
         'data_dir'          : './data/images',  # Aplankas su nuotraukomis
         'image_size'        : 256,              # px (kvadratas)
         'val_split'         : 0.2,              # 20% validacijai
-        'num_workers'       : 2,
+        'num_workers'       : 4,
 
         'base_channels'     : 64,               # U-Net pradinis kanalų sk.
 
-        'batch_size'        : 16,
-        'num_epochs'        : 50,
+        'batch_size'        : 4,
+        'num_epochs'        : 20,
         'learning_rate'     : 1e-4,
         'lr_patience'       : 5,
 

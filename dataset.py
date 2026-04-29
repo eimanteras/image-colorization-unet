@@ -117,7 +117,7 @@ class ColorizationDataset(Dataset):
         # a, b: [-128, 127] → [-1, 1] (dalijame iš 128)
         L_channel  = img_lab[:, :, 0:1] / 100.0              # [H, W, 1]
 
-        ab_channels = np.clip(img_lab[:, :, 1:3], -128, 127)
+        # ab_channels = np.clip(img_lab[:, :, 1:3], -128, 127)
 
         ab_channels = img_lab[:, :, 1:3] / 127.0             # [H, W, 2]
 
@@ -135,7 +135,7 @@ class ColorizationDataset(Dataset):
 def create_dataloaders(
     data_dir: str,
     image_size: int = 256,
-    batch_size: int = 16,
+    batch_size: int = 4,
     val_split: float = 0.2,
     num_workers: int = 2,
     seed: int = 42

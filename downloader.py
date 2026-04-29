@@ -5,7 +5,7 @@ from PIL import Image
 
 # ===== CONFIG =====
 OUTPUT_DIR = "./data/images"
-MAX_SAMPLES = 3000   # keisk į 1000–10000
+MAX_SAMPLES = 1000   # keisk į 1000–10000
 IMAGE_SIZE = (256, 256)
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
