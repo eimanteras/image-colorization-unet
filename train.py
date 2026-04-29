@@ -51,11 +51,11 @@ def lab_to_rgb_image(L_norm: torch.Tensor, ab_norm: torch.Tensor) -> np.ndarray:
     if ab_norm.ndim == 3:
         ab_norm = ab_norm.transpose(1, 2, 0)   # [H, W, 2]
 
-    L  = L_norm  * 100.0   # [0, 1]   → [0, 100]
-    ab = ab_norm * 127.0   # [-1, 1]  → [-128, 128]
+    L  = np.clip(L_norm * 100.0, 0.0, 100.0)      # [0, 1]   → [0, 100]
+    ab = np.clip(ab_norm * 127.0, -128.0, 127.0)  # [-1, 1]  → [-128, 128]
 
     lab = np.concatenate([L[:, :, np.newaxis], ab], axis=2).astype(np.float32)
-    ab = np.tanh(ab) * 128.0  # Atstatome į [-128, 128] diapazoną
+
     rgb = lab2rgb(lab)
 
     return np.clip(rgb, 0, 1)
@@ -402,7 +402,7 @@ if __name__ == '__main__':
         'data_dir'          : './data/images',  # Aplankas su nuotraukomis
         'image_size'        : 256,              # px (kvadratas)
         'val_split'         : 0.2,              # 20% validacijai
-        'num_workers'       : 2,
+        'num_workers'       : 4,
 
         'base_channels'     : 64,               # U-Net pradinis kanalų sk.
 

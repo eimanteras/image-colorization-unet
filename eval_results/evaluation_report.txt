@@ -1,0 +1,16 @@
+VAIZDŲ NUSPALVINIMO MODELIO ĮVERTINIMAS
+=============================================
+
+Checkpoint epocha : 17
+Val. Loss         : 0.0590
+
+TESTINĖS AIBĖS METRIKOS:
+  MSE  = 0.004501
+  PSNR = 24.79 ± 1.10 dB
+  SSIM = 0.9466 ± 0.0117
+
+METRIKŲ PAAIŠKINIMAS:
+  MSE  : Mean Squared Error - kuo mažesnis, tuo geriau
+  PSNR : Peak Signal-to-Noise Ratio - kuo didesnis, tuo geriau
+         30+ dB = geras, 35+ dB = puikus
+  SSIM : Structural Similarity - kuo arčiau 1, tuo geriau

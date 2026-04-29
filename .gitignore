@@ -1,0 +1,11 @@
+checkpoints/best_model.pth
+
+__pycache__/dataset.cpython-311.pyc
+__pycache__/model.cpython-311.pyc
+__pycache__/train.cpython-311.pyc
+
+data/images/
+
+results/
+
+venv/
