@@ -38,6 +38,339 @@ python evaluate.py --checkpoint ./checkpoints/best_model.pth --data_dir ./data/i
 python api.py
 # Tada atidaryti index.html naršyklėje
 
+Gynimo paruošimas — visų failų analizė
+Nesijaudink, eisime per viską nuosekliai. Kiekvienas failas turi aiškią rolę — kai suprasi kas už ką atsakingas, atsakinėti bus daug lengviau.
+
+📁 dataset.py — Duomenų paruošimas
+Failo esmė
+
+„Šis failas atsakingas už tai, kad nuotraukos būtų teisingai įkeltos ir paruoštos modeliui. Jis konvertuoja spalvotas RGB nuotraukas į L*a*b* spalvų erdvę ir atskiria ryškumo kanalą (L) nuo spalvų kanalų (a*, b*)."
+
+
+Kodo skaidymas blokais
+Klasė ColorizationDataset
+Dėstytojo klausimas: „Ką daro ši klasė?"
+
+Tavo atsakymas: Tai yra duomenų rinkinys — objektas, kuris žino kaip atidaryti kiekvieną nuotrauką iš aplanko ir paruošti ją tinkama forma modeliui. Jis tarsi tarpininkas tarp failo sistemos ir modelio mokymo.
+
+
+Dėstytojo klausimas: „Kodėl jūs naudojate L*a*b* spalvų erdvę, o ne RGB?"
+
+Tavo atsakymas: Nes L*a*b* erdvėje ryškumas (L) ir spalva (a*, b*) yra atskirti. Tai reiškia, kad modelis gauna tik L kanalą (tai yra grayscale nuotrauka) ir turi išmokti nuspėti tik du spalvų kanalus — a* ir b*. Jei dirbtuме RGB erdvėje, modelis turėtų nuspėti tris tarpusavyje susijusius kanalus, kas yra daug sunkiau.
+
+
+Dėstytojo klausimas: „Ką daro __getitem__ metodas?"
+
+Tavo atsakymas: Tai yra metodas, kuris paleidžiamas kiekvieną kartą, kai reikia gauti vieną nuotrauką. Jis:
+
+Atidaro nuotrauką iš disko
+Pakeičia jos dydį į 256×256
+Pritaiko augmentaciją (jei įjungta)
+Konvertuoja RGB → L*a*b*
+Normalizuoja reikšmes
+Grąžina L kanalą (įvestis) ir ab kanalus (tikslas)
+
+
+
+Dėstytojo klausimas: „Kas yra augmentacija ir kodėl ją naudojate?"
+
+Tavo atsakymas: Augmentacija — tai dirbtinis duomenų papildymas. Mes nekeičiame pradinių nuotraukų, o kiekvieną epochą šiek tiek jas modifikuojame — pvz., apverčiame horizontaliai arba truputį apkerpame. Taip modelis mato „skirtingas" nuotraukas ir geriau generalizuoja — nesimoko atmintinai.
+
+
+Funkcija create_dataloaders
+Dėstytojo klausimas: „Kaip jūs padalinote duomenis į mokymo ir validacijos aibes?"
+
+Tavo atsakymas: Naudojome random_split — atsitiktinai atskiriame 20% nuotraukų validacijai, o 80% lieka mokymui. seed=42 užtikrina, kad kiekvieną kartą padalijimas būtų vienodas — tai svarbu atkartojamumui.
+
+
+Dėstytojo klausimas: „Kas yra DataLoader ir kodėl jis naudojamas?"
+
+Tavo atsakymas: DataLoader automatiškai sujungia atskirus pavyzdžius į batchus — grupes. Modelis mokosi ne po vieną nuotrauką, o po 4 vienu metu (batch_size=4). Jis taip pat pasirūpina, kad mokymo metu pavyzdžiai būtų sumaišyti atsitiktine tvarka (shuffle=True).
+
+
+⚠️ „Pavojingos" eilutės
+1. Normalizavimas:
+pythonab_channels = img_lab[:, :, 1:3] / 127.0
+
+Jei paklaustų: a* ir b* kanalų reikšmės yra [-128, 127]. Daliname iš 127, kad gautume reikšmes apytiksliai [-1, 1]. Modelio išvesties aktyvavimo funkcija Tanh taip pat duoda [-1, 1], todėl skalės sutampa.
+
+2. Dimensijų keitimas:
+pythonL_tensor = torch.from_numpy(L_channel).permute(2, 0, 1)
+
+Jei paklaustų: numpy masyvas saugomas formatu [aukštis, plotis, kanalai], bet PyTorch nori [kanalai, aukštis, plotis]. permute(2, 0, 1) tiesiog perdėlioja dimensijų tvarką — trečia tampa pirma, pirma — antra, antra — trečia.
+
+3. Augmentacija tik mokymo aibei:
+pythontrain_dataset.dataset.augment = True
+
+Jei paklaustų: Po random_split abi aibės naudoja tą patį dataset objektą, todėl mes rankiniu būdu įjungiame augmentaciją tik mokymo daliai. Validacijos nuotraukos turi likti nepakeistos — kitaip metrikos būtų nesąžiningos.
+
+
+Žodynėlis
+TerminasReikšmėDatasetObjektas, kuris žino kur nuotraukos ir kaip jas paruoštiDataLoaderAutomatiškai grubuoja pavyzdžius į batchus ir maišoBatchGrupė nuotraukų, apdorojamų vienu metuAugmentacijaDirbtinis duomenų kiekio didinimas modifikuojant nuotraukasL*a*b*Spalvų erdvė, kur L=ryškumas, a* ir b*=spalvapermutePyTorch funkcija dimensijų tvarkos keitimuirandom_splitAtsitiktinis duomenų padalijimas į dvi aibes
+
+
+📁 model.py — U-Net architektūra
+Failo esmė
+
+„Šis failas apibrėžia neuroninio tinklo architektūrą — U-Net. Jis nusako, kaip grayscale nuotrauka (L kanalas) praeina per tinklą ir kaip gaunama spalvų informacija (a*, b* kanalai)."
+
+
+Kodo skaidymas blokais
+Klasė ConvBlock
+Dėstytojo klausimas: „Kas yra šis bazinis blokas ir iš ko jis susideda?"
+
+Tavo atsakymas: Tai yra pagrindinis statybinis blokas — mažiausia kartojama dalis. Jis sudarytas iš dviejų konvoliucijos sluoksnių, po kiekvieną eina BatchNorm ir ReLU. Du konvoliucijos sluoksniai leidžia geriau išgauti požymius nei vienas.
+
+
+Dėstytojo klausimas: „Kodėl naudojate BatchNorm?"
+
+Tavo atsakymas: BatchNorm normalizuoja aktyvacijas tarp sluoksnių — neleidžia, kad reikšmės taptų labai didelės arba labai mažos. Tai stabilizuoja mokymą ir leidžia naudoti didesnį learning rate. Taip pat šiek tiek mažina overfitting riziką.
+
+
+Dėstytojo klausimas: „Kodėl ReLU, o ne kita aktyvavimo funkcija?"
+
+Tavo atsakymas: ReLU yra paprasčiausia ir greičiausia — ji tiesiog pasalina visas neigiamas reikšmes: f(x) = max(0, x). Ji sprendžia vadinamą vanishing gradient problemą, kuri kyla su senesniomis funkcijomis kaip sigmoid.
+
+
+Klasė EncoderBlock
+Dėstytojo klausimas: „Ką daro enkoderio blokas?"
+
+Tavo atsakymas: Enkoderis „suspaudžia" vaizdą — mažina erdvinę rezoliuciją (plotį ir aukštį), bet didina kanalų skaičių. MaxPool2d(2) perpus sumažina dydį. Tai leidžia modeliui suprasti bendrą vaizdą, o ne tik lokalias detales. Svarbu: prieš MaxPool išsaugome požymius — jie vėliau naudojami skip connections.
+
+
+Klasė DecoderBlock
+Dėstytojo klausimas: „Ką daro dekoderio blokas ir kas yra skip connection?"
+
+Tavo atsakymas: Dekoderis daro atvirkštinį procesą — padidina rezoliuciją atgal iki originalaus dydžio. ConvTranspose2d yra „atvirkštinis" konvoliucijos operatorius — jis dvigubina aukštį ir plotį. Skip connection — tai tiltas tarp enkoderio ir dekoderio: mes sujungiame (concat) giliojo sluoksnio informaciją su atitinkamo enkoderio lygio informacija. Taip išsaugome detalias erdvines detales, kurios prarandamos einant giliau.
+
+
+Pagrindinė klasė ColorizationUNet
+Dėstytojo klausimas: „Apibūdinkite savo modelio architektūrą."
+
+Tavo atsakymas: Modelis turi U raidės formą — todėl ir pavadinimas U-Net. Enkoderis (kairė pusė) mažina rezoliuciją keturiais lygiais: 1→64→128→256→512 kanalų, tuo pačiu perpus mažinant dydį kiekviename lygyje. Giliausias taškas — bottleneck — apdoroja 512→1024 kanalų, mažiausio dydžio reprezentaciją. Dekoderis (dešinė pusė) simetriška atkuria dydį, naudodamas skip connections. Galinis sluoksnis — 1×1 konvoliucija su Tanh — išveda 2 kanalus (a*, b*).
+
+
+Dėstytojo klausimas: „Kodėl paskutiniame sluoksnyje Tanh, o ne ReLU?"
+
+Tavo atsakymas: Nes mums reikia išvesties diapazone [-1, 1], kuris atitinka normalizuotus a* ir b* kanalus. Tanh funkcija visada grąžina reikšmes [-1, 1]. ReLU pjauna neigiamas reikšmes, o spalvoms reikia ir neigiamų reikšmių (pvz., žalia spalva a* kanale yra neigiama).
+
+
+⚠️ „Pavojingos" eilutės
+1. Skip connection sujungimas:
+pythonx = torch.cat([x, skip], dim=1)
+
+Jei paklaustų: cat sujungia du tensorius palei kanalų dimensiją (dim=1). Jei dekoderio tensor turi 512 kanalų, o skip — 512, po sujungimo gauname 1024 kanalų. Todėl ConvBlock gauna out_channels * 2 kanalų.
+
+2. Dydžių koregavimas:
+pythonif x.shape != skip.shape:
+    skip = skip[:, :, :x.shape[2], :x.shape[3]]
+
+Jei paklaustų: Kai paveikslėlio dydis nėra lygi 2 laipsnio skaičius (pvz., 257), apvalinimas gali sukelti 1 pikselio skirtumą. Ši eilutė tiesiog apkarpoma skip tensor iki tokio paties dydžio kaip x — kad cat galėtų veikti.
+
+3. 1×1 konvoliucija išvestyje:
+pythonnn.Conv2d(c, 2, kernel_size=1)
+
+Jei paklaustų: 1×1 konvoliucija nekeičia erdvinių dimensijų (aukščio/pločio), tik kanalų skaičiaus — iš 64 iki 2. Tai efektyvus būdas „sutraukti" informaciją į galutinę išvestį.
+
+
+Žodynėlis
+TerminasReikšmėKonvoliucija (Conv2d)Operacija, kuri ieško lokalių požymių naudodama filtrąMaxPool2dPerpus sumažina dydį, palikdamas didžiausią reikšmę kiekvienoje srityjeConvTranspose2dAtvirkštinė konvoliucija — dvigubina erdvinį dydįSkip connectionTiesioginis ryšys tarp enkoderio ir dekoderio to paties lygioBottleneckGiliausias, mažiausios rezoliucijos tinklo lygisTanhAktyvavimo funkcija grąžinanti reikšmes [-1, 1]catTensorių sujungimas palei nurodytą dimensiją
+
+
+📁 train.py — Modelio mokymas
+Failo esmė
+
+„Šis failas vykdo patį modelio mokymą — per kiekvieną epochą pateikia duomenis modeliui, apskaičiuoja nuostolį, atnaujina svorius ir stebi metrikas (PSNR, SSIM, MSE)."
+
+
+Kodo skaidymas blokais
+Funkcija lab_to_rgb_image
+Dėstytojo klausimas: „Kam naudojama ši pagalbinė funkcija?"
+
+Tavo atsakymas: Ši funkcija reikalinga metrikų skaičiavimui ir vizualizacijai. Ji atlieka atvirkštinį procesą — iš modelio išvestų normalizuotų a*, b* kanalų ir L kanalo atkuria RGB vaizdą, kurį galima palyginti su originalu.
+
+
+Funkcija compute_metrics
+Dėstytojo klausimas: „Kokias metrikas skaičiuojate ir ką jos reiškia?"
+
+Tavo atsakymas:
+
+MSE (Mean Squared Error) — vidutinis kvadratinis skirtumas tarp prognozuotų ir tikrų pikselių. Kuo mažesnis, tuo geriau.
+PSNR (Peak Signal-to-Noise Ratio) — matuojamas decibelais. Kuo didesnis, tuo geriau. 30+ dB laikomas geru rezultatu.
+SSIM (Structural Similarity) — matuoja struktūrinį panašumą [0..1]. Artimas 1 reiškia, kad vaizdai labai panašūs ne tik pikseliais, bet ir pagal kontūrus ir tekstūras.
+
+
+
+Funkcija train_one_epoch
+Dėstytojo klausimas: „Apibūdinkite mokymo žingsnius per vieną batch."
+
+Tavo atsakymas: Kiekvienam batch atliekami 5 žingsniai:
+
+zero_grad() — išvalome gradientus iš ankstesnio batch, kad nesikauiptų
+Forward pass — modelis gauna L kanalą ir prognozuoja a*, b*
+Loss skaičiavimas — L1Loss palygina prognozę su tikrosiomis reikšmėmis
+backward() — apskaičiuojami gradientai (kaip keisti svorius)
+optimizer.step() — svoriai atnaujinami
+
+
+
+Dėstytojo klausimas: „Kodėl naudojate L1Loss, o ne MSELoss?"
+
+Tavo atsakymas: L1Loss skaičiuoja vidutinį absoliutų skirtumą, o MSELoss — kvadratinį. L1 yra mažiau jautrus dideliems nuokrypiams (outliers) — jei vienas pikselis labai nuspėtas blogai, MSE jį labai stipriai „baudžia" (nes kvadratu), o L1 — proporcingai. Spalvinimo uždavinyje tai duoda stabilesnį mokymą.
+
+
+Early stopping logika
+Dėstytojo klausimas: „Kas yra early stopping ir kodėl jį naudojate?"
+
+Tavo atsakymas: Early stopping — tai mechanizmas, kuris sustabdo mokymą kai modelis nebegerėja. Mes skaičiuojame kiek epochų iš eilės validacijos loss nesumažėjo (counter). Jei tai vyksta 5 epochas (patience=5) — mokymas sustabdomas. Tai apsaugo nuo overfitting ir taupo laiką.
+
+
+Dėstytojo klausimas: „Kas yra ReduceLROnPlateau ir kam jis naudojamas?"
+
+Tavo atsakymas: Tai learning rate scheduler — jis automatiškai sumažina mokymosi greitį, kai validacijos loss nusikeroja. patience=5 reiškia — palaukiam 5 epochas, factor=0.5 reiškia — sumažinam LR perpus. Tai padeda modeliui „surasti" tikslesnį minimumą, kai jis jau yra arti.
+
+
+⚠️ „Pavojingos" eilutės
+1. L*a*b atstatymas:
+pythonL  = L_norm  * 100.0
+ab = ab_norm * 127.0
+
+Jei paklaustų: Tai atvirkštinis normalizavimas. Dataset etape mes dalijome iš 100 ir 127, čia dauginame atgal — kad gautume originalų L*a*b* diapazoną, reikalingą lab2rgb konversijai.
+
+2. Gradient clipping:
+pythontorch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+
+Jei paklaustų: Tai apriboja gradientų dydį — jei gradientas tampa labai didelis (vadinamasis „exploding gradient"), jis apkerpamas iki normos 1.0. Tai stabilizuoja mokymą — be šio, svoriai galėtų „sprogti" į didelius skaičius.
+
+3. Du skirtingi best_val_loss kintamieji:
+pythonbest_val_loss = float('inf')   # early stopping sekimui
+best_save_loss = float('inf')  # modelio išsaugojimui
+
+Jei paklaustų: best_val_loss seka ar modelis apskritai gerėja — skaičiuojame counter. best_save_loss naudojamas tik sprendimui ar išsaugoti checkpoint. Jie yra atskirti, nes logiškai tai dvi skirtingos operacijos.
+
+
+Žodynėlis
+TerminasReikšmėEpochaVienas pilnas praėjimas per visus mokymo duomenisLossSkaitmeninis matas, kiek modelio prognozė skiriasi nuo tiesosL1LossNuostolio funkcija skaičiuojanti vidutinį absoliutų skirtumąBackpropagationAlgoritmas gradientų skaičiavimui nuo išvesties atgal iki įvestiesGradientKryptis ir dydis, kiek keisti kiekvieną svorįAdamPopuliarus optimizatorius su adaptyviuoju learning rateLearning rate (LR)Kiek kiekvienu žingsniu keičiami modelio svoriaiEarly stoppingMokymo sustabdymas kai modelis nebegerėjaSchedulerAutomatiškai keičia learning rate mokymo eigojeCheckpointIšsaugotas modelio būsenos failas (.pth)
+
+
+📁 evaluate.py — Modelio įvertinimas
+Failo esmė
+
+„Šis failas skirtas galutiniam modelio įvertinimui — įkelia išsaugotą checkpoint, paleidžia inferenciją ant visos testinės aibės, apskaičiuoja PSNR/SSIM/MSE metrikas ir išsaugo vizualinius rezultatus su trimis stulpeliais: grayscale įvestis, modelio rezultatas ir originalas."
+
+
+Kodo skaidymas blokais
+Funkcija evaluate_model
+Dėstytojo klausimas: „Kaip jūs atliekate galutinį modelio testavimą?"
+
+Tavo atsakymas: Įkeliame geriausią checkpoint (best_model.pth), nustatome modelį į eval() režimą ir paleidžiame inferenciją per visą validacijos aibę su torch.no_grad(). Kiekvienam batch apskaičiuojame PSNR, SSIM, MSE ir galutinis rezultatas — visų batch vidurkis.
+
+
+Dėstytojo klausimas: „Kodėl model.eval() ir torch.no_grad()?"
+
+Tavo atsakymas: model.eval() perjungia tam tikrus sluoksnius į testavimo režimą — pvz., BatchNorm naudoja viso duomenų rinkinio statistiką, o ne batch statistiką. torch.no_grad() išjungia gradientų skaičiavimą — mums jų nereikia, nes nesimokome, todėl tai taupo atmintį ir greitina procesą.
+
+
+Funkcija colorize_single_image
+Dėstytojo klausimas: „Kaip jūs nuspalvinate vieną nuotrauką atsiskaitymo metu?"
+
+Tavo atsakymas: Ši funkcija skirta būtent tam — kai dėstytojas atsiųs testinę nuotrauką. Ji įkelia modelį, paruošia nuotrauką (RGB → L*a*b* → L kanalas), paleidžia modelį ir grąžina RGB rezultatą. Galima nurodyti output_path ir nuotrauka išsaugoma diske.
+
+
+Vizualizacijos funkcija save_visual_comparison
+Dėstytojo klausimas: „Ką išsaugo ši funkcija ir kodėl ji svarbi?"
+
+Tavo atsakymas: Išsaugo lyginamąjį paveikslą su trimis stulpeliais — tai yra privalomas reikalavimas pagal užduotį. Kiekvienai nuotraukai rodoma: grayscale įvestis (tai ką gavo modelis), modelio nuspalvintas rezultatas ir originalas. Prie modelio rezultato taip pat pateikiamos to konkretaus pavyzdžio metrikos.
+
+
+⚠️ „Pavojingos" eilutės
+1. Checkpoint įkėlimas:
+pythoncheckpoint = torch.load(checkpoint_path, map_location=device)
+model.load_state_dict(checkpoint['model_state_dict'])
+
+Jei paklaustų: torch.load nuskaito visą išsaugotą žodyną. load_state_dict įkelia tik modelio svorius į jau sukurtą modelio struktūrą. map_location=device užtikrina, kad checkpoint įkeltas ant GPU galima naudoti CPU ir atvirkščiai.
+
+2. @torch.no_grad() dekoratorius:
+python@torch.no_grad()
+def evaluate_model(...)
+
+Jei paklaustų: Tai Python dekoratorius — jis automatiškai apvynioja visą funkcijos turinį with torch.no_grad() bloku. Visi tensor operacijos viduje nevykdo gradientų skaičiavimo.
+
+
+Žodynėlis
+TerminasReikšmėCheckpointIšsaugotas modelio svorių failaseval() režimasTestavimo režimas — BatchNorm ir Dropout veikia kitaiptorch.no_grad()Blokuoja gradientų skaičiavimą — greičiau ir mažiau RAMInferencijaModelio paleidimas su naujais duomenimis (be mokymo)state_dictPyTorch žodynas su visais modelio svoriais
+
+
+📁 api.py — REST API
+Failo esmė
+
+„Šis failas sukuria HTTP serverį (Flask), kuris leidžia išoriniams klientams — pvz., naršyklei — siųsti nuotraukas ir gauti nuspalvintus rezultatus. Tai įgyvendina papildomų balų P2 reikalavimą."
+
+
+Kodo skaidymas blokais
+Flask aplikacija ir CORS
+Dėstytojo klausimas: „Kas yra Flask ir CORS?"
+
+Tavo atsakymas: Flask yra Python biblioteka HTTP serverių kūrimui. CORS (Cross-Origin Resource Sharing) — tai naršyklės saugos mechanizmas, kuris pagal numatytąjį draudžia siųsti užklausas iš vieno adreso į kitą. Mes įjungiame CORS, nes mūsų HTML puslapis (pvz., index.html atidarytas tiesiogiai) siunčia užklausas į localhost:5000 — be CORS naršyklė jas blokuotų.
+
+
+Lazy loading — get_model
+Dėstytojo klausimas: „Kas yra lazy loading ir kodėl jį naudojate?"
+
+Tavo atsakymas: Lazy loading — modelis įkeliamas ne iš karto kai serveris paleidžiamas, o tik pirmą kartą kai ateina užklausa. Mes naudojame globalų _model kintamąjį — jei jis None, įkeliame; jei jau įkeltas — tiesiog grąžiname. Tai taupo laiką serverio paleidimo metu.
+
+
+Endpoint /colorize
+Dėstytojo klausimas: „Kaip veikia pagrindinis endpoint?"
+
+Tavo atsakymas: Klientas siunčia POST užklausą su nuotrauka (multipart/form-data). Serveris: įkeliama nuotrauka iš užklausos → konvertuojama į L kanalą → modelis prognozuoja a*, b* → suformuojamas RGB vaizdas → kodavimas į base64 formatą → grąžinama JSON su dviem vaizdais: grayscale ir nuspalvintu.
+
+
+Dėstytojo klausimas: „Kodėl grąžinate vaizdą kaip base64, o ne kaip failą?"
+
+Tavo atsakymas: JSON gali perduoti tik tekstą, todėl binarinį vaizdą koduojame į base64 — tai tekstinis vaizdų reprezentavimo formatas. Frontentas gauna šią eilutę ir tiesiogiai įkelia į <img> elementą su prefiksu data:image/png;base64,....
+
+
+⚠️ „Pavojingos" eilutės
+1. Base64 kodavimas:
+pythonbase64.b64encode(buf.getvalue()).decode('utf-8')
+
+Jei paklaustų: buf yra atminties buferis su PNG failo turiniu. b64encode konvertuoja baitus į base64 baitų seką. .decode('utf-8') paverčia į Python string — kad galėtų būti JSON lauke.
+
+2. PIL → buferis:
+pythonbuf = io.BytesIO()
+img.save(buf, format='PNG')
+
+Jei paklaustų: BytesIO yra atminties buferis — tarsi failas, bet RAM atmintyje. Mes išsaugome PNG į šį buferį, o ne į diską — greičiau ir nereikia šalinti failų po to.
+
+
+Žodynėlis
+TerminasReikšmėREST APIArchitektūra HTTP sąsajoms — klientas siunčia užklausas, serveris grąžina atsakymusEndpointKonkretus URL adresas, pvz. /colorize, /healthFlaskPython biblioteka HTTP serverio kūrimuiCORSNaršyklės saugos mechanizmas, kurį reikia išjungti tarp skirtingų adresųmultipart/form-dataHTTP užklausos tipas skirtas failų siuntimuibase64Būdas koduoti binarius duomenis kaip tekstąLazy loadingObjekto sukūrimas tik tada, kai jis pirmą kartą reikalingasBytesIORAM atminties buferis, veikiantis kaip failas
+
+
+📁 downloader.py — Duomenų atsisiuntimas
+Failo esmė
+
+„Šis failas naudoja fiftyone biblioteką atsisiųsti nuotraukas iš OpenImages V6 duomenų rinkinio — konkrečiai gamtos ir miesto vaizdus pagal nurodytas klases."
+
+
+Dėstytojo klausimas: „Kokį duomenų rinkinį naudojote ir kaip jį gavote?"
+
+Tavo atsakymas: Naudojome OpenImages V6 — tai Google sukurtas didelis viešas vaizdų rinkinys. Atsisiuntimui naudojome fiftyone biblioteką, kuri leidžia filtruoti pagal klases — mes pasirinkome gamtos ir miesto vaizdus: medžiai, gėlės, pastatai, gatvės, kalnai ir t.t. Atsisiuntėme iki 1000 nuotraukų ir išsaugojome 256×256 dydžio.
+
+
+Dėstytojo klausimas: „Kodėl pasirinkote būtent šias klases?"
+
+Tavo atsakymas: Gamtos ir miesto vaizdai turi daug spalvų įvairovės — žalia augmenija, mėlynas dangus, ruda žemė, pilki pastatai. Tai padeda modeliui išmokti platų spalvų spektrą. Tuo pačiu šie vaizdai yra pakankamai struktūruoti — modeliui lengviau mokytis nei, pvz., abstrakčiame mene.
+
+
+🎯 Galutiniai patarimai gynimui
+Trys klausimai, kurių reikia labiausiai bijoti ir kaip atsakyti:
+
+„Pakeiskite šią kodo eilutę" → Drąsiai keisk, bet pasakyk: „Jei pakeisiu / 127.0 į / 128.0, skalė šiek tiek pasikeis, bet rezultatas liks panašus, nes skirtumas minimalus."
+„Kodėl jūsų modelis nuspalvina taip (prastas rezultatas)?" → „Vaizdų nuspalvinimas yra vienas sunkiausių uždavinių, nes yra daugiaprasmis — tas pats grayscale vaizdas gali turėti daug teisingų spalvotų variantų. Modelis mokosi vidutines spalvas, todėl rezultatai dažnai yra šiek tiek blanki."
+„Ką daro ši konkreti eilutė?" → Neskubėk. Pasakyk: „Leiskite trumpai pagalvoti" — ir žingsnis po žingsnio paaiškink ką matai.
+
 GMM3 Trečia užduotis – Vaizdų nuspalvinimas (U-Net)
 
 🎨 1. Modelis treniruojamas Lab\ spalvų erdvėje*
