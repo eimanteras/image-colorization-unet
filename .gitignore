@@ -9,3 +9,9 @@ data/images/
 results/
 
 venv/
+
+./venv-1
+
+.venv/
+
+.vscode/
