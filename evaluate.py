@@ -1,7 +1,7 @@
 """
 Vaizdų nuspalvinimo (Image Colorization) projektas
 Autorius: [Eimantas Šostakas]
-LSP numeris: [2016600]
+LSP numeris: []
 Variantas: OpenImages V6 (gamtos / miesto vaizdai)
 Versija: 1.0
 
